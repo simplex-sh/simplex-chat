@@ -69,7 +69,7 @@ jobs:
           cd apps/multiplatform
           ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets packageDmg
           dmg=$(ls release/main/dmg/SimpleX-*.dmg)
-          name=simplex-desktop-macos-aarch64-${GITHUB_REF_NAME#sh/mac-build-}-$(git rev-parse --short HEAD~1)-unsigned.dmg
+          name=simplex-desktop-macos-aarch64-${GITHUB_REF_NAME#sh/mac-build-}-unsigned.dmg
           mkdir -p "$RUNNER_TEMP/out"
           cp "$dmg" "$RUNNER_TEMP/out/$name"
           shasum -a 256 "$RUNNER_TEMP/out/$name" | tee -a "$GITHUB_STEP_SUMMARY"
