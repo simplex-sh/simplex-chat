@@ -1,0 +1,89 @@
+name: linux-unsigned
+
+on:
+  push:
+    branches:
+      - sh/linux-build-master
+      - sh/linux-build-stable
+
+permissions:
+  contents: read
+
+env:
+  GHC_VER: 9.6.3
+  UBUNTU_HASH: sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+
+jobs:
+  packages:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Free disk space
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Build Docker image
+        run: |
+          docker buildx build --load \
+            -f Dockerfile.build \
+            -t build/22.04:latest \
+            --build-arg TAG=22.04 \
+            --build-arg HASH=$UBUNTU_HASH \
+            --build-arg GHC=$GHC_VER \
+            --build-arg USER_UID=$(id -u) \
+            --build-arg USER_GID=$(id -g) \
+            .
+
+      - name: Start container
+        run: |
+          mkdir -p ~/.cabal
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v ~/.cabal:/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v ${{ github.workspace }}:/project \
+            build/22.04:latest
+
+      - name: Prepare cabal.project.local
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build deb
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          cabal update
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-deb-linux.sh
+
+      - name: Build AppImage
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-appimage-linux.sh
+
+      - name: Collect packages
+        run: |
+          side=${GITHUB_REF_NAME#sh/linux-build-}
+          commit=$(git rev-parse --short HEAD~1)
+          mkdir -p "$RUNNER_TEMP/out"
+          cp apps/multiplatform/release/main/deb/simplex_x86_64.deb "$RUNNER_TEMP/out/simplex-desktop-ubuntu-22_04-x86_64-$side-$commit.deb"
+          cp apps/multiplatform/release/main/*imple*.AppImage "$RUNNER_TEMP/out/simplex-desktop-x86_64-$side-$commit.AppImage"
+          sha256sum "$RUNNER_TEMP"/out/* | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ github.ref_name == 'sh/linux-build-master' && 'master' || 'stable' }}
+          path: ${{ runner.temp }}/out/*
+          retention-days: 14
+          if-no-files-found: error
