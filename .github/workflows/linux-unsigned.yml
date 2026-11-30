@@ -26,6 +26,16 @@ jobs:
       - name: Free disk space
         run: ./scripts/ci/linux_util_free_space.sh
 
+      - name: Use the Ubuntu archive when the snapshot is unavailable
+        run: |
+          snapshot=$(sed -n 's/^ARG UBUNTU_SNAPSHOT=//p' Dockerfile.build)
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://snapshot.ubuntu.com/ubuntu/$snapshot/dists/jammy/InRelease")
+          echo "snapshot $snapshot: HTTP $status" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != 200 ]; then
+            sed -i 's#https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#http://archive.ubuntu.com/ubuntu/#' Dockerfile.build
+            grep -n 'archive.ubuntu.com/ubuntu/#' Dockerfile.build | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build Docker image
         run: |
           docker buildx build --load \
