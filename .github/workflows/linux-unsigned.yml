@@ -84,10 +84,9 @@ jobs:
       - name: Collect packages
         run: |
           side=${GITHUB_REF_NAME#sh/linux-build-}
-          commit=$(git rev-parse --short HEAD~1)
           mkdir -p "$RUNNER_TEMP/out"
-          cp apps/multiplatform/release/main/deb/simplex_x86_64.deb "$RUNNER_TEMP/out/simplex-desktop-ubuntu-22_04-x86_64-$side-$commit.deb"
-          cp apps/multiplatform/release/main/*imple*.AppImage "$RUNNER_TEMP/out/simplex-desktop-x86_64-$side-$commit.AppImage"
+          cp apps/multiplatform/release/main/deb/simplex_x86_64.deb "$RUNNER_TEMP/out/simplex-desktop-ubuntu-22_04-x86_64-$side.deb"
+          cp apps/multiplatform/release/main/*imple*.AppImage "$RUNNER_TEMP/out/simplex-desktop-x86_64-$side.AppImage"
           sha256sum "$RUNNER_TEMP"/out/* | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload packages
