@@ -15,7 +15,7 @@ env:
 
 jobs:
   dmg:
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 240
     defaults:
       run:
