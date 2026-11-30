@@ -15,7 +15,7 @@ env:
 
 jobs:
   dmg:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 240
     defaults:
       run:
@@ -46,7 +46,7 @@ jobs:
 
       - name: Prepare cabal.project.local
         run: |
-          openssl_dir=/opt/homebrew/opt/openssl@3.0
+          openssl_dir=$(brew --prefix)/opt/openssl@3.0
           {
             echo "ignore-project: False"
             echo "package simplexmq"
@@ -69,7 +69,7 @@ jobs:
           cd apps/multiplatform
           ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets packageDmg
           dmg=$(ls release/main/dmg/SimpleX-*.dmg)
-          name=simplex-desktop-macos-aarch64-${GITHUB_REF_NAME#sh/mac-build-}-unsigned.dmg
+          name=simplex-desktop-macos-$(uname -m)-${GITHUB_REF_NAME#sh/mac-build-}-unsigned.dmg
           mkdir -p "$RUNNER_TEMP/out"
           cp "$dmg" "$RUNNER_TEMP/out/$name"
           shasum -a 256 "$RUNNER_TEMP/out/$name" | tee -a "$GITHUB_STEP_SUMMARY"
