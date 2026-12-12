@@ -71,6 +71,7 @@ jobs:
           if-no-files-found: error
 
       - name: Install the Flatpak and the Flathub release
+        id: install
         run: |
           flatpak install --user -y --noninteractive "$RUNNER_TEMP/simplex-font-fix.flatpak"
           sudo flatpak remote-add --system --if-not-exists flathub "$FLATHUB"
@@ -85,7 +86,7 @@ jobs:
         run: "! dbus-run-session -- sh flatpak-test/test.sh --system $RUNNER_TEMP/release"
 
       - name: Flatpak with the fix opens its window
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: dbus-run-session -- sh flatpak-test/test.sh --user "$RUNNER_TEMP/fix"
 
       - uses: actions/upload-artifact@v7
