@@ -1,0 +1,39 @@
+app-id: chat.simplex.simplex
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: simplex
+separate-locales: false
+build-options:
+  strip: false
+  no-debuginfo: true
+  no-debuginfo-compression: true
+finish-args:
+  - --device=dri
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=pulseaudio
+  - --filesystem=home
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: simplex-chat
+    buildsystem: simple
+    build-commands:
+      - mkdir -p ${FLATPAK_DEST}/share/icons/hicolor/512x512/apps
+      - mv squashfs-root/simplex.png ${FLATPAK_DEST}/share/icons/hicolor/512x512/apps/${FLATPAK_ID}.png
+      - mv squashfs-root/usr/bin squashfs-root/usr/lib ${FLATPAK_DEST}/
+      - mv ${FLATPAK_DEST}/bin/simplex ${FLATPAK_DEST}/bin/simplex-desktop
+      - mv ${FLATPAK_DEST}/lib/app/simplex.cfg ${FLATPAK_DEST}/lib/app/simplex-desktop.cfg
+      - install -Dm644 scripts/flatpak/${FLATPAK_ID}.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 scripts/flatpak/${FLATPAK_ID}.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm755 -t ${FLATPAK_DEST}/bin/ ./simplex
+    sources:
+      - type: archive
+        path: app.tar
+        dest: squashfs-root
+      - type: file
+        path: simplex
+      - type: dir
+        path: ../scripts/flatpak
+        dest: scripts/flatpak

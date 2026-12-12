@@ -1,0 +1,99 @@
+name: flatpak-test
+
+on:
+  push:
+    branches: [sh/flatpak-font-fix-test]
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_URL: https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.7/simplex-desktop-x86_64.AppImage
+  RELEASE_SHA256: e0c3d5fb7c21f5195d0e7aec20f8c21d586fc31298d674d8262a192bde8b94c7
+  FLATHUB: https://dl.flathub.org/repo/flathub.flatpakrepo
+  APP_ID: chat.simplex.simplex
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Build jars
+        working-directory: apps/multiplatform
+        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopJar :desktop:jvmJar -x :desktop:cmakeBuildAndCopy
+
+      - name: Put jars into the release app
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/simplex.appimage" "$RELEASE_URL"
+          echo "$RELEASE_SHA256  $RUNNER_TEMP/simplex.appimage" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/simplex.appimage"
+          cd "$RUNNER_TEMP"
+          ./simplex.appimage --appimage-extract > /dev/null
+          cd "$GITHUB_WORKSPACE"
+          lib=$RUNNER_TEMP/squashfs-root/usr/lib/app
+          for jar in common/build/libs/common-desktop desktop/build/libs/desktop-jvm; do
+            name=$(basename $jar)
+            target=$(ls "$lib"/$name-7.1.7-*.jar)
+            cp -v apps/multiplatform/$jar-7.1.7.jar "$target"
+          done
+          tar -cf flatpak-test/app.tar -C "$RUNNER_TEMP" squashfs-root
+
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder xvfb x11-utils dbus-daemon fonts-dejavu-core
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
+          flatpak --version
+          flatpak-builder --version
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --repo="$RUNNER_TEMP/repo" --force-clean "$RUNNER_TEMP/build" flatpak-test/$APP_ID.yml
+          flatpak build-bundle --runtime-repo="$FLATHUB" "$RUNNER_TEMP/repo" "$RUNNER_TEMP/simplex-font-fix.flatpak" $APP_ID
+          sha256sum "$RUNNER_TEMP/simplex-font-fix.flatpak"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simplex-font-fix-flatpak
+          path: ${{ runner.temp }}/simplex-font-fix.flatpak
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Install the Flatpak and the Flathub release
+        run: |
+          flatpak install --user -y --noninteractive "$RUNNER_TEMP/simplex-font-fix.flatpak"
+          sudo flatpak remote-add --system --if-not-exists flathub "$FLATHUB"
+          sudo flatpak install --system -y --noninteractive flathub $APP_ID
+
+      - name: Start Xvfb
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 > /dev/null 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Flathub release hangs
+        run: "! dbus-run-session -- sh flatpak-test/test.sh --system $RUNNER_TEMP/release"
+
+      - name: Flatpak with the fix opens its window
+        if: ${{ !cancelled() }}
+        run: dbus-run-session -- sh flatpak-test/test.sh --user "$RUNNER_TEMP/fix"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: flatpak-test-logs
+          path: |
+            ${{ runner.temp }}/release
+            ${{ runner.temp }}/fix
+          retention-days: 7
+          if-no-files-found: warn
