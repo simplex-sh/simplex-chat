@@ -21,6 +21,8 @@ const val hasPlatformStore = true
 // Requests the country of the Google Play account into [androidPlayStoreCountry].
 // It stays null when Play is unavailable or the user is not signed in.
 fun loadPlayStoreCountry() {
+  androidPlayStoreCountry.value = "US"
+  return
   val client = BillingClient.newBuilder(androidAppContext)
     .setListener { _, _ -> }
     .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
