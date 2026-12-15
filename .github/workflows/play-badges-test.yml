@@ -1,0 +1,96 @@
+name: play-badges-test
+
+on:
+  push:
+    branches:
+      - sh/play-badges-screens
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-badges-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VER: 17
+  RELEASE_TAG: v7.1.8
+  SIMPLEX_KEY: 3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85
+  APK: android-google-arm64-v8a-debug.apk
+
+jobs:
+  badges:
+    name: Play build badge screens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 imagemagick
+          dpkg-query -W libpulse0 libegl1 imagemagick
+
+      - name: Core library from the release APK
+        run: |
+          release=$RUNNER_TEMP/release/simplex-aarch64.apk
+          mkdir -p "$(dirname "$release")"
+          curl -fsSL -o "$release" "https://github.com/simplex-chat/simplex-chat/releases/download/$RELEASE_TAG/simplex-aarch64.apk"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          signer=$("$apksigner" verify --print-certs "$release" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | fold -w2 | paste -sd: | tr '[:lower:]' '[:upper:]')
+          if [ "$signer" != "$SIMPLEX_KEY" ]; then
+            echo "error: the release APK is signed by $signer, not SimpleX"
+            exit 1
+          fi
+          libs=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
+          mkdir -p "$libs"
+          unzip -j -o "$release" lib/arm64-v8a/libsimplex.so lib/arm64-v8a/libsupport.so -d "$libs"
+          ls -la "$libs"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleGoogleDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "android/build/intermediates/apk/google/debug/$APK" "$RUNNER_TEMP/apk"
+          unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-google-app
+          path: ${{ runner.temp }}/apk/${{ env.APK }}
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/screens"
+
+      - name: Onboarding
+        run: scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/screens" onboarding
+
+      - name: Badge screens
+        run: scripts/ci/android/badge-screens.sh
+
+      - name: Upload screens
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: badge-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
+          if-no-files-found: warn
